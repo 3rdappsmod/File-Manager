@@ -42,6 +42,7 @@ class ItemsFragment(context: Context, attributeSet: AttributeSet) : MyViewPagerF
 
     private var directoryObserver: DirectoryObserver? = null
     private var observedPath = ""
+    private var observesSizes = false
     private var directoryViewVisible = false
     private var directoryRefreshPending = false
     private var directoryLoadGeneration = 0
@@ -173,14 +174,16 @@ class ItemsFragment(context: Context, attributeSet: AttributeSet) : MyViewPagerF
     }
 
     private fun watchDirectory(path: String) {
-        if (!directoryViewVisible || observedPath == path) {
+        val watchSizes = context.config.getFolderSorting(path) and SORT_BY_SIZE != 0
+        if (!directoryViewVisible || (observedPath == path && observesSizes == watchSizes)) {
             return
         }
 
         directoryObserver?.close()
         observedPath = path
+        observesSizes = watchSizes
         directoryRefreshPending = false
-        directoryObserver = DirectoryObserver(path) {
+        directoryObserver = DirectoryObserver(path, watchSizes) {
             directoryRefreshPending = true
             refreshDirectoryIfReady()
         }.apply { start() }

@@ -17,8 +17,16 @@ private const val STRUCTURE_EVENTS = FileObserver.CREATE or FileObserver.DELETE 
 private const val WATCHED_EVENTS =
     STRUCTURE_EVENTS or FileObserver.MODIFY or FileObserver.CLOSE_WRITE or FileObserver.ATTRIB
 
-/** Watches descendants too, so the parent listing's folder counts and sizes stay current. */
-class DirectoryObserver(private val path: String, private val onChanged: () -> Unit) {
+/**
+ * Keeps a folder listing current. The listing shows how many items each child folder has, so those are
+ * watched for added and removed items. Folder sizes depend on the whole tree and need [watchSizes];
+ * watching thousands of folders is too expensive when the sizes are not shown.
+ */
+class DirectoryObserver(
+    private val path: String,
+    private val watchSizes: Boolean,
+    private val onChanged: () -> Unit
+) {
     private data class Watch(val identity: Pair<Long, Long>, val observer: FileObserver)
 
     private val handler = Handler(Looper.getMainLooper())
@@ -87,7 +95,7 @@ class DirectoryObserver(private val path: String, private val onChanged: () -> U
         scanning = true
         val currentGeneration = generation
         worker?.execute {
-            val identities = directoryWatchTree(File(path)).mapNotNull { directory ->
+            val identities = directoryWatchTree(File(path), watchSizes).mapNotNull { directory ->
                 readIdentity(directory.path)?.let { directory.path to it }
             }.toMap()
             handler.post {
@@ -125,7 +133,8 @@ class DirectoryObserver(private val path: String, private val onChanged: () -> U
     @Suppress("DEPRECATION")
     private fun createWatcher(directory: String): FileObserver {
         val currentGeneration = generation
-        return object : FileObserver(directory, WATCHED_EVENTS) {
+        val events = if (watchSizes || directory == path) WATCHED_EVENTS else STRUCTURE_EVENTS
+        return object : FileObserver(directory, events) {
             override fun onEvent(event: Int, relativePath: String?) {
                 val source = this
                 handler.post {

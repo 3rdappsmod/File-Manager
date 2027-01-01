@@ -22,6 +22,15 @@ class DirectoryWatchTreeTest {
     }
 
     @Test
+    fun listingWithoutFolderSizesNeedsOnlyDirectChildren() {
+        val root = temporary.newFolder("root")
+        val child = File(root, "child").apply { mkdir() }
+        File(child, "nested/deeper").mkdirs()
+        val hidden = File(root, ".hidden").apply { mkdir() }
+        assertEquals(setOf(root, child, hidden), directoryWatchTree(root, includeDescendants = false).toSet())
+    }
+
+    @Test
     fun tracksCreatedMovedAndRemovedSubtrees() {
         val root = temporary.newFolder("root")
         val old = File(root, "old").apply { mkdir() }
