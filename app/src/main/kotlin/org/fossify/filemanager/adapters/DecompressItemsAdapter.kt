@@ -14,6 +14,7 @@ import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.extensions.getColoredDrawableWithColor
 import org.fossify.commons.extensions.getTextSize
 import org.fossify.commons.extensions.getTimeFormat
+import org.fossify.commons.extensions.setupViewBackground
 import org.fossify.commons.helpers.getFilePlaceholderDrawables
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.filemanager.R
@@ -23,8 +24,13 @@ import org.fossify.filemanager.extensions.config
 import org.fossify.filemanager.models.ListItem
 import java.util.Locale
 
-class DecompressItemsAdapter(activity: SimpleActivity, var listItems: MutableList<ListItem>, recyclerView: MyRecyclerView, itemClick: (Any) -> Unit) :
-    MyRecyclerViewAdapter(activity, recyclerView, itemClick) {
+class DecompressItemsAdapter(
+    activity: SimpleActivity,
+    private val listItems: List<ListItem>,
+    recyclerView: MyRecyclerView,
+    private val onExtract: (paths: Set<String>) -> Unit,
+    itemClick: (Any) -> Unit
+) : MyRecyclerViewAdapter(activity, recyclerView, itemClick) {
 
     private lateinit var fileDrawable: Drawable
     private lateinit var folderDrawable: Drawable
@@ -35,6 +41,7 @@ class DecompressItemsAdapter(activity: SimpleActivity, var listItems: MutableLis
     private var timeFormat = ""
 
     init {
+        setupDragListener(true)
         initDrawables()
         fontSize = activity.getTextSize()
         smallerFontSize = fontSize * 0.8f
@@ -42,19 +49,30 @@ class DecompressItemsAdapter(activity: SimpleActivity, var listItems: MutableLis
         timeFormat = activity.getTimeFormat()
     }
 
-    override fun getActionMenuId() = 0
+    override fun getActionMenuId() = R.menu.cab_decompress
 
     override fun prepareActionMode(menu: Menu) {}
 
-    override fun actionItemPressed(id: Int) {}
+    override fun actionItemPressed(id: Int) {
+        if (selectedKeys.isEmpty()) return
+        when (id) {
+            R.id.cab_decompress -> {
+                val paths = listItems.map { it.path }.filter { it.hashCode() in selectedKeys }.toSet()
+                finishActMode()
+                onExtract(paths)
+            }
 
-    override fun getSelectableItemCount() = 0
+            R.id.cab_select_all -> selectAll()
+        }
+    }
 
-    override fun getIsItemSelectable(position: Int) = false
+    override fun getSelectableItemCount() = listItems.size
 
-    override fun getItemSelectionKey(position: Int) = 0
+    override fun getIsItemSelectable(position: Int) = true
 
-    override fun getItemKeyPosition(key: Int) = 0
+    override fun getItemSelectionKey(position: Int) = listItems.getOrNull(position)?.path?.hashCode()
+
+    override fun getItemKeyPosition(key: Int) = listItems.indexOfFirst { it.path.hashCode() == key }
 
     override fun onActionModeCreated() {}
 
@@ -66,7 +84,7 @@ class DecompressItemsAdapter(activity: SimpleActivity, var listItems: MutableLis
 
     override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int) {
         val fileDirItem = listItems[position]
-        holder.bindView(fileDirItem, true, false) { itemView, layoutPosition ->
+        holder.bindView(fileDirItem, true, true) { itemView, layoutPosition ->
             setupView(itemView, fileDirItem)
         }
         bindViewHolder(holder)
@@ -85,6 +103,8 @@ class DecompressItemsAdapter(activity: SimpleActivity, var listItems: MutableLis
 
     private fun setupView(view: View, listItem: ListItem) {
         ItemDecompressionListFileDirBinding.bind(view).apply {
+            root.setupViewBackground(activity)
+            itemHolder.isSelected = listItem.path.hashCode() in selectedKeys
             val fileName = listItem.name
             itemName.text = fileName
             itemName.setTextColor(textColor)

@@ -5,10 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- RAR, 7Z, TAR, GZ, BZ2, XZ, ZST, LZ4, CAB and LZH archives can be browsed and extracted, in addition to ZIP
+- Selected files and folders of an archive can be extracted, and files can be opened without extracting
+
 ### Fixed
 - Text files in other encodings, such as CP949 and UTF-16, now open correctly and keep their encoding when saved
 - Fixed a crash that discarded unsaved edits when leaving the text editor with a large file
 - Choosing to keep both files when extracting an archive now extracts the new copy instead of skipping it
+- Archives without separate folder entries now show their folders
+- Korean file names in ZIP archives made on Windows are now readable
+- Extracting from an opened archive now asks before replacing existing files
 - Incomplete archives are removed when compressing fails
 - Music opened from other apps now shows its file name
 - Reduced the work done to keep folder contents up to date

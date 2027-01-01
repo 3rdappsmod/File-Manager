@@ -32,6 +32,7 @@ class ZipArchiveTest {
         val contents = linkedMapOf<String, String>()
         forEachZipEntry({ input }) { zip, header ->
             contents[header.fileName] = zip.readBytes().decodeToString()
+            true
         }
         assertEquals(mapOf("first.txt" to "first data", "second.txt" to "second data"), contents)
         assertTrue(closed)
@@ -60,7 +61,7 @@ class ZipArchiveTest {
 
     @Test
     fun missingInputIsReportedAsFailure() {
-        assertThrows(IOException::class.java) { forEachZipEntry({ null }) { _, _ -> } }
+        assertThrows(IOException::class.java) { forEachZipEntry({ null }) { _, _ -> true } }
     }
 
     @Test
@@ -68,7 +69,7 @@ class ZipArchiveTest {
         val input = object : ByteArrayInputStream(archive()) {
             override fun close() { throw IOException("close failed") }
         }
-        assertThrows(IOException::class.java) { forEachZipEntry({ input }) { _, _ -> } }
+        assertThrows(IOException::class.java) { forEachZipEntry({ input }) { _, _ -> true } }
     }
 
     @Test

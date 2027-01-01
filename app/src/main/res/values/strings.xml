@@ -32,6 +32,10 @@
     <string name="decompression_successful">Decompression successful</string>
     <string name="compressing_failed">Compressing failed</string>
     <string name="decompressing_failed">Decompressing failed</string>
+    <string name="archive_encryption_unsupported">This app can only decrypt ZIP archives. Use another app for this one.</string>
+    <string name="archive_damaged">This archive is damaged. Extracted files may have wrong content.</string>
+    <string name="archive_unsupported">This archive is damaged or its format is not supported</string>
+    <string name="archive_links_skipped">Links cannot be stored here, %d skipped</string>
 
     <!-- Favorites -->
     <string name="manage_favorites">Manage favorites</string>

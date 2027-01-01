@@ -28,10 +28,7 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.bumptech.glide.request.RequestOptions
 import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
 import com.stericson.RootTools.RootTools
-import net.lingala.zip4j.exception.ZipException
-import net.lingala.zip4j.io.inputstream.ZipInputStream
 import net.lingala.zip4j.io.outputstream.ZipOutputStream
-import net.lingala.zip4j.model.LocalFileHeader
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.EncryptionMethod
 import org.fossify.commons.adapters.MyRecyclerViewAdapter
@@ -48,7 +45,6 @@ import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.convertToBitmap
 import org.fossify.commons.extensions.copyToClipboard
-import org.fossify.commons.extensions.createDirectorySync
 import org.fossify.commons.extensions.deleteFile
 import org.fossify.commons.extensions.formatDate
 import org.fossify.commons.extensions.formatSize
@@ -63,7 +59,6 @@ import org.fossify.commons.extensions.getFileInputStreamSync
 import org.fossify.commons.extensions.getFileOutputStreamSync
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getIsPathDirectory
-import org.fossify.commons.extensions.getMimeType
 import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getProperSize
 import org.fossify.commons.extensions.getTextSize
@@ -78,9 +73,6 @@ import org.fossify.commons.extensions.setupViewBackground
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toFileDirItem
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.helpers.CONFLICT_KEEP_BOTH
-import org.fossify.commons.helpers.CONFLICT_OVERWRITE
-import org.fossify.commons.helpers.CONFLICT_SKIP
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.getFilePlaceholderDrawables
@@ -98,12 +90,14 @@ import org.fossify.filemanager.databinding.ItemSectionBinding
 import org.fossify.filemanager.dialogs.CompressAsDialog
 import org.fossify.filemanager.extensions.config
 import org.fossify.filemanager.extensions.isPathOnRoot
-import org.fossify.filemanager.extensions.isZipFile
 import org.fossify.filemanager.extensions.setAs
-import org.fossify.filemanager.extensions.setLastModified
 import org.fossify.filemanager.extensions.sharePaths
 import org.fossify.filemanager.extensions.toggleItemVisibility
 import org.fossify.filemanager.extensions.tryOpenPathIntent
+import org.fossify.filemanager.helpers.ArchiveExtractor
+import org.fossify.filemanager.helpers.ArchiveLoader
+import org.fossify.filemanager.helpers.ArchiveMimeTypes
+import org.fossify.filemanager.helpers.ArchiveReader
 import org.fossify.filemanager.helpers.OPEN_AS_AUDIO
 import org.fossify.filemanager.helpers.OPEN_AS_IMAGE
 import org.fossify.filemanager.helpers.OPEN_AS_OTHER
@@ -112,8 +106,6 @@ import org.fossify.filemanager.helpers.OPEN_AS_VIDEO
 import org.fossify.filemanager.helpers.RootHelpers
 import org.fossify.filemanager.interfaces.ItemOperationsListener
 import org.fossify.filemanager.models.ListItem
-import org.fossify.filemanager.helpers.forEachZipEntry
-import org.fossify.filemanager.helpers.resolveArchiveEntry
 import org.fossify.filemanager.helpers.validateArchiveDestination
 import org.fossify.filemanager.helpers.listFilesForArchive
 import java.io.IOException
@@ -178,7 +170,7 @@ class ItemsAdapter(
     override fun prepareActionMode(menu: Menu) {
         menu.apply {
             findItem(R.id.cab_decompress).isVisible =
-                getSelectedFileDirItems().map { it.path }.any { it.isZipFile() }
+                getSelectedFileDirItems().map { it.path }.any { ArchiveMimeTypes.canExtract(it) }
             findItem(R.id.cab_confirm_selection).isVisible = isPickMultipleIntent
             findItem(R.id.cab_copy_path).isVisible = isOneItemSelected()
             findItem(R.id.cab_open_with).isVisible = isOneFileSelected()
@@ -656,133 +648,38 @@ class ItemsAdapter(
             val paths = getSelectedFileDirItems()
                 .asSequence()
                 .map { it.path }
-                .filter { it.isZipFile() }
+                .filter { ArchiveMimeTypes.canExtract(it) }
                 .toList()
-            ensureBackgroundThread {
-                tryDecompressingPaths(paths) { success ->
-                    activity.runOnUiThread {
-                        if (success) {
-                            activity.toast(R.string.decompression_successful)
-                            listener?.refreshFragment()
-                            finishActMode()
-                        } else {
-                            activity.toast(R.string.decompressing_failed)
-                        }
-                    }
+            tryDecompressingPaths(paths) { success ->
+                if (success) {
+                    activity.toast(R.string.decompression_successful)
+                    listener?.refreshFragment()
+                    finishActMode()
+                } else {
+                    activity.toast(R.string.decompressing_failed)
                 }
             }
         }
     }
 
-    private fun tryDecompressingPaths(
-        sourcePaths: List<String>,
-        callback: (success: Boolean) -> Unit
-    ) {
+    /** Process archives one at a time: only report success after the whole selection completes. */
+    private fun tryDecompressingPaths(sourcePaths: List<String>, callback: (success: Boolean) -> Unit) {
         val path = sourcePaths.firstOrNull()
         if (path == null) {
             callback(true)
             return
         }
-        try {
-            val destination = resolveArchiveEntry(File(path.getParentPath()), path.getFilenameFromPath().dropLast(4))
-            val fileDirItems = ArrayList<FileDirItem>()
-            forEachZipEntry({ activity.getFileInputStreamSync(path) }) { _, entry ->
-                fileDirItems.add(FileDirItem(
-                    path = resolveArchiveEntry(destination, entry.fileName).path,
-                    name = entry.fileName,
-                    isDirectory = entry.isDirectory,
-                    children = 0,
-                    size = entry.uncompressedSize
-                ))
-            }
-            // Process archives one at a time: only report success after the whole selection completes.
-            activity.runOnUiThread {
-                activity.checkConflicts(fileDirItems, destination.path, 0, LinkedHashMap()) { resolutions ->
-                    ensureBackgroundThread {
-                        if (decompressPath(path, resolutions)) {
-                            tryDecompressingPaths(sourcePaths.drop(1), callback)
-                        } else {
-                            callback(false)
-                        }
-                    }
+        val reader = ArchiveReader(path.getFilenameFromPath()) { activity.getFileInputStreamSync(path) }
+        ArchiveLoader(activity, reader, onFailed = { callback(false) }) { items, password ->
+            ArchiveExtractor(activity, reader, password).extract(
+                items = items,
+                parent = File(path.getParentPath()),
+                onStarted = { activity.toast(R.string.decompressing) },
+                onFinished = { success ->
+                    if (success) tryDecompressingPaths(sourcePaths.drop(1), callback) else callback(false)
                 }
-            }
-        } catch (exception: ZipException) {
-            val message = if (exception.type == ZipException.Type.WRONG_PASSWORD) {
-                activity.getString(R.string.invalid_password)
-            } else {
-                exception.toString()
-            }
-            activity.showErrorToast(message)
-            callback(false)
-        } catch (exception: Exception) {
-            activity.showErrorToast(exception)
-            callback(false)
-        }
-    }
-
-    private fun decompressPath(path: String, conflictResolutions: LinkedHashMap<String, Int>): Boolean {
-        return try {
-            val destination = resolveArchiveEntry(File(path.getParentPath()), path.getFilenameFromPath().dropLast(4))
-            val foldersTimestamp = mutableListOf<Pair<File, LocalFileHeader>>()
-            forEachZipEntry({ activity.getFileInputStreamSync(path) }) { zip, entry ->
-                val newPath = resolveArchiveEntry(destination, entry.fileName).path
-                val exists = activity.getDoesFilePathExist(newPath)
-                val resolution = getConflictResolution(conflictResolutions, newPath)
-                if (exists && resolution == CONFLICT_KEEP_BOTH && !entry.isDirectory) {
-                    val copy = activity.getAlternativeFile(File(newPath)).path
-                    extractEntry(copy, entry, zip, foldersTimestamp)
-                } else if (!exists || resolution == CONFLICT_OVERWRITE) {
-                    if (exists && activity.getIsPathDirectory(newPath) != entry.isDirectory) {
-                        // Do not remove a whole directory to replace it with a file, or vice versa.
-                        throw IOException("Archive entry conflicts with a different file type: $newPath")
-                    }
-                    // Opening the output truncates existing files. Existing directories are merged.
-                    // Asynchronous deletion callbacks cannot safely share this advancing ZIP stream.
-                    extractEntry(newPath, entry, zip, foldersTimestamp)
-                }
-            }
-            foldersTimestamp.asReversed().forEach { (dir, header) -> dir.setLastModified(header) }
-            true
-        } catch (exception: Exception) {
-            activity.showErrorToast(exception)
-            false
-        }
-    }
-
-    private fun extractEntry(
-        newPath: String,
-        entry: LocalFileHeader,
-        zipInputStream: ZipInputStream,
-        foldersTimestamp: MutableList<Pair<File, LocalFileHeader>>
-    ) {
-        if (entry.isDirectory) {
-            if (!activity.createDirectorySync(newPath) && !activity.getDoesFilePathExist(newPath)) {
-                val error =
-                    String.format(activity.getString(R.string.could_not_create_file), newPath)
-                throw IOException(error)
-            } else {
-                foldersTimestamp.add(Pair(File(newPath), entry))
-            }
-        } else {
-            val fos = activity.getFileOutputStreamSync(newPath, newPath.getMimeType())
-                ?: throw IOException("Cannot open destination: $newPath")
-            fos.use { zipInputStream.copyTo(it) }
-            File(newPath).setLastModified(entry)
-        }
-    }
-
-    private fun getConflictResolution(
-        conflictResolutions: LinkedHashMap<String, Int>,
-        path: String
-    ): Int {
-        return if (conflictResolutions.size == 1 && conflictResolutions.containsKey("")) {
-            conflictResolutions[""]!!
-        } else if (conflictResolutions.containsKey(path)) {
-            conflictResolutions[path]!!
-        } else {
-            CONFLICT_SKIP
-        }
+            )
+        }.load()
     }
 
     private fun copyFileToArchive(path: String, output: ZipOutputStream) {

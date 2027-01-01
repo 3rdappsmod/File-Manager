@@ -3,6 +3,7 @@ package org.fossify.filemanager.extensions
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.net.toUri
 import java.util.UUID
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -11,14 +12,20 @@ import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.renameFile
 import org.fossify.commons.extensions.setAsIntent
 import org.fossify.commons.extensions.sharePathsIntent
+import org.fossify.commons.extensions.showErrorToast
+import org.fossify.commons.extensions.toast
 import org.fossify.filemanager.BuildConfig
+import org.fossify.filemanager.R
 import org.fossify.filemanager.activities.MusicPlayerActivity
+import org.fossify.filemanager.helpers.ArchivePasswordException
+import org.fossify.filemanager.helpers.DamagedArchiveException
 import org.fossify.filemanager.helpers.DefaultAppLauncher
 import org.fossify.filemanager.helpers.OPEN_AS_AUDIO
 import org.fossify.filemanager.helpers.OPEN_AS_DEFAULT
 import org.fossify.filemanager.helpers.OPEN_AS_IMAGE
 import org.fossify.filemanager.helpers.OPEN_AS_TEXT
 import org.fossify.filemanager.helpers.OPEN_AS_VIDEO
+import org.fossify.filemanager.helpers.UnsupportedArchiveException
 
 fun Activity.sharePaths(paths: ArrayList<String>) {
     sharePathsIntent(paths, BuildConfig.APPLICATION_ID)
@@ -47,6 +54,22 @@ private fun getMimeType(type: Int) = when (type) {
     OPEN_AS_AUDIO -> "audio/*"
     OPEN_AS_VIDEO -> "video/*"
     else -> "*/*"
+}
+
+fun Activity.showArchiveError(exception: Throwable) {
+    when (exception) {
+        is ArchivePasswordException -> toast(R.string.invalid_password)
+        is DamagedArchiveException -> toast(R.string.archive_damaged, Toast.LENGTH_LONG)
+        is UnsupportedArchiveException -> toast(
+            if (exception.isEncrypted) R.string.archive_encryption_unsupported else R.string.archive_unsupported,
+            Toast.LENGTH_LONG
+        )
+
+        else -> {
+            val message = exception.message
+            if (message == null) toast(R.string.archive_unsupported, Toast.LENGTH_LONG) else showErrorToast(message)
+        }
+    }
 }
 
 fun Activity.setAs(path: String) {

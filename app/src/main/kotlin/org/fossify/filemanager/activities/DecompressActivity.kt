@@ -2,22 +2,12 @@ package org.fossify.filemanager.activities
 
 import android.net.Uri
 import android.os.Bundle
-import net.lingala.zip4j.exception.ZipException
-import net.lingala.zip4j.exception.ZipException.Type
-import net.lingala.zip4j.io.inputstream.ZipInputStream
-import net.lingala.zip4j.model.LocalFileHeader
-import org.fossify.commons.dialogs.EnterPasswordDialog
 import org.fossify.commons.dialogs.FilePickerDialog
-import org.fossify.commons.extensions.createDirectorySync
-import org.fossify.commons.extensions.getDoesFilePathExist
-import org.fossify.commons.extensions.getFileOutputStreamSync
 import org.fossify.commons.extensions.getFilenameFromPath
-import org.fossify.commons.extensions.getMimeType
+import org.fossify.commons.extensions.getFilenameFromUri
 import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getRealPathFromURI
 import org.fossify.commons.extensions.internalStoragePath
-import org.fossify.commons.extensions.isGone
-import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
@@ -26,26 +16,33 @@ import org.fossify.filemanager.R
 import org.fossify.filemanager.adapters.DecompressItemsAdapter
 import org.fossify.filemanager.databinding.ActivityDecompressBinding
 import org.fossify.filemanager.extensions.config
-import org.fossify.filemanager.extensions.setLastModified
+import org.fossify.filemanager.extensions.openPath
+import org.fossify.filemanager.extensions.showArchiveError
+import org.fossify.filemanager.helpers.ArchiveExtractor
+import org.fossify.filemanager.helpers.ArchiveItem
+import org.fossify.filemanager.helpers.ArchiveLoader
+import org.fossify.filemanager.helpers.ArchivePreview
+import org.fossify.filemanager.helpers.ArchiveReader
+import org.fossify.filemanager.helpers.ArchiveSelection
+import org.fossify.filemanager.helpers.ArchiveTree
 import org.fossify.filemanager.models.ListItem
-import org.fossify.filemanager.helpers.forEachZipEntry
-import java.io.BufferedInputStream
-import org.fossify.filemanager.helpers.resolveArchiveEntry
-import java.io.IOException
 import java.io.File
 
 class DecompressActivity : SimpleActivity() {
     companion object {
         private const val PASSWORD = "password"
+        private const val CURRENT_PATH = "current_path"
     }
 
     private val binding by viewBinding(ActivityDecompressBinding::inflate)
-    private val allFiles = ArrayList<ListItem>()
+    private val preview by lazy { ArchivePreview(this) }
+    private lateinit var uri: Uri
+    private lateinit var reader: ArchiveReader
+    private var items: List<ArchiveItem> = emptyList()
+    private var tree = ArchiveTree(emptyList())
     private var currentPath = ""
-    private var uri: Uri? = null
     private var password: String? = null
-    private var passwordDialog: EnterPasswordDialog? = null
-    private var filename = ""
+    private var isBusy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,18 +53,22 @@ class DecompressActivity : SimpleActivity() {
             setupMaterialScrollListener(binding.decompressList, binding.decompressAppbar)
         }
 
-        uri = intent.data
-        if (uri == null) {
+        val source = intent.data
+        if (source == null) {
             toast(R.string.unknown_error_occurred)
+            finish()
             return
         }
 
+        uri = source
         password = savedInstanceState?.getString(PASSWORD, null)
+        currentPath = savedInstanceState?.getString(CURRENT_PATH).orEmpty()
 
-        val realPath = getRealPathFromURI(uri!!)
-        filename = realPath?.getFilenameFromPath() ?: Uri.decode(uri.toString().getFilenameFromPath())
+        val filename = getRealPathFromURI(uri)?.getFilenameFromPath() ?: getFilenameFromUri(uri)
         binding.decompressToolbar.title = filename
-        setupFilesList()
+        reader = ArchiveReader(filename) { contentResolver.openInputStream(uri) }
+        ensureBackgroundThread { preview.removeOld() }
+        loadItems()
     }
 
     override fun onResume() {
@@ -78,12 +79,13 @@ class DecompressActivity : SimpleActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(PASSWORD, password)
+        outState.putString(CURRENT_PATH, currentPath)
     }
 
     private fun setupOptionsMenu() {
         binding.decompressToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
-                R.id.decompress -> decompressFiles()
+                R.id.decompress -> extract(null)
                 else -> return@setOnMenuItemClickListener false
             }
             return@setOnMenuItemClickListener true
@@ -94,46 +96,69 @@ class DecompressActivity : SimpleActivity() {
         return if (currentPath.isEmpty()) {
             false
         } else {
-            val newPath = if (currentPath.contains("/")) currentPath.getParentPath() else ""
-            updateCurrentPath(newPath)
+            showFolder(if (currentPath.contains("/")) currentPath.getParentPath() else "")
             true
         }
     }
 
-    private fun setupFilesList() {
-        allFiles.clear()
-        fillAllListItems(uri!!) {
-            updateCurrentPath("")
-        }
+    private fun setBusy(busy: Boolean) {
+        isBusy = busy
+        binding.progressIndicator.apply { if (busy) show() else hide() }
     }
 
-    private fun updateCurrentPath(path: String) {
-        currentPath = path
-        try {
-            val listItems = getFolderItems(currentPath)
-            updateAdapter(listItems = listItems)
-        } catch (e: Exception) {
-            showErrorToast(e)
-        }
-    }
-
-    private fun updateAdapter(listItems: MutableList<ListItem>) {
-        runOnUiThread {
-            DecompressItemsAdapter(this, listItems, binding.decompressList) {
-                if ((it as ListItem).isDirectory) {
-                    updateCurrentPath(it.path)
-                }
-            }.apply {
-                binding.decompressList.adapter = this
+    private fun loadItems() {
+        setBusy(true)
+        ArchiveLoader(
+            activity = this,
+            reader = reader,
+            onCancelled = { finish() },
+            onFailed = { readSoFar -> showItems(readSoFar) },
+            onLoaded = { items, password ->
+                this.password = password
+                showItems(items)
             }
+        ).load(password)
+    }
+
+    private fun showItems(items: List<ArchiveItem>) {
+        setBusy(false)
+        this.items = items
+        tree = ArchiveTree(items)
+        showFolder(currentPath)
+    }
+
+    private fun showFolder(path: String) {
+        currentPath = path
+        val listItems = tree.children(path).map {
+            ListItem(
+                mPath = it.path,
+                mName = it.path.getFilenameFromPath(),
+                mIsDirectory = it.isDirectory,
+                mChildren = 0,
+                mSize = 0L,
+                mModified = it.modified,
+                isSectionTitle = false,
+                isGridTypeDivider = false
+            )
+        }
+        binding.decompressList.adapter = DecompressItemsAdapter(
+            activity = this,
+            listItems = listItems,
+            recyclerView = binding.decompressList,
+            onExtract = { paths -> extract(ArchiveSelection(path, paths)) }
+        ) {
+            val item = it as ListItem
+            if (item.isDirectory) showFolder(item.path) else openFile(item.path)
         }
     }
 
-    private fun decompressFiles() {
-        val defaultFolder = getRealPathFromURI(uri!!) ?: internalStoragePath
+    /** Extract the given selection, or the whole archive when there is none. */
+    private fun extract(selection: ArchiveSelection?) {
+        if (isBusy || items.isEmpty()) return
+        val archivePath = getRealPathFromURI(uri)?.takeUnless { it.startsWith(cacheDir.path) }
         FilePickerDialog(
             activity = this,
-            currPath = defaultFolder,
+            currPath = archivePath ?: internalStoragePath,
             pickFile = false,
             showHidden = config.showHidden,
             showFAB = true,
@@ -141,142 +166,36 @@ class DecompressActivity : SimpleActivity() {
             showFavoritesButton = true
         ) { destination ->
             handleSAFDialog(destination) {
-                if (it) {
-                    ensureBackgroundThread {
-                        decompressTo(destination)
-                    }
+                if (it && !isBusy) extractTo(destination, selection)
+            }
+        }
+    }
+
+    private fun extractTo(destination: String, selection: ArchiveSelection?) {
+        ArchiveExtractor(this, reader, password).extract(
+            items = items,
+            parent = File(destination),
+            selection = selection,
+            onStarted = { setBusy(true) },
+            onFinished = { success ->
+                setBusy(false)
+                if (success) {
+                    toast(R.string.decompression_successful)
+                    if (selection == null) finish()
                 }
-            }
-        }
-    }
-
-    private fun decompressTo(destination: String) {
-        try {
-            val foldersTimestamp = mutableListOf<Pair<File, LocalFileHeader>>()
-            forEachZipEntry({ contentResolver.openInputStream(uri!!) }, password?.toCharArray()) { zip, entry ->
-                val parent = resolveArchiveEntry(File(destination), filename.substringBeforeLast(".")).path
-                val outputFile = resolveArchiveEntry(File(parent), entry.fileName)
-                val newPath = outputFile.path
-                ensureExtractionDirectory(parent)
-                if (entry.isDirectory) {
-                    ensureExtractionDirectory(newPath)
-                    foldersTimestamp.add(Pair(outputFile, entry))
-                } else {
-                    val fos = getFileOutputStreamSync(newPath, newPath.getMimeType())
-                        ?: throw IOException("Cannot open destination: $newPath")
-                    fos.use { output -> zip.copyTo(output) }
-                    outputFile.setLastModified(entry)
-                }
-            }
-            foldersTimestamp.asReversed().forEach { (folder, header) -> folder.setLastModified(header) }
-            toast(R.string.decompression_successful)
-            finish()
-        } catch (e: Exception) {
-            showErrorToast(e)
-        }
-    }
-
-    private fun ensureExtractionDirectory(path: String) {
-        if (!getDoesFilePathExist(path) && !createDirectorySync(path)) {
-            throw IOException("Cannot create directory: $path")
-        }
-    }
-
-    private fun getFolderItems(parent: String): ArrayList<ListItem> {
-        return allFiles.filter {
-            val fileParent = if (it.path.contains("/")) {
-                it.path.getParentPath()
-            } else {
-                ""
-            }
-
-            fileParent == parent
-        }.sortedWith(compareBy({ !it.isDirectory }, { it.mName })).toMutableList() as ArrayList<ListItem>
-    }
-
-    private fun fillAllListItems(uri: Uri, callback: () -> Unit) = ensureBackgroundThread {
-        val inputStream = try {
-            contentResolver.openInputStream(uri)
-        } catch (e: Exception) {
-            showErrorToast(e)
-            return@ensureBackgroundThread
-        }
-
-        val zipInputStream = ZipInputStream(BufferedInputStream(inputStream))
-        if (password != null) {
-            zipInputStream.setPassword(password?.toCharArray())
-        }
-        var zipEntry: LocalFileHeader?
-        while (true) {
-            try {
-                zipEntry = zipInputStream.nextEntry
-            } catch (passwordException: ZipException) {
-                if (passwordException.type == Type.WRONG_PASSWORD) {
-                    if (password != null) {
-                        toast(getString(R.string.invalid_password))
-                        passwordDialog?.clearPassword()
-                    } else {
-                        runOnUiThread {
-                            askForPassword()
-                        }
-                    }
-                    return@ensureBackgroundThread
-                } else {
-                    break
-                }
-            } catch (ignored: Exception) {
-                break
-            }
-
-            if (zipEntry == null) {
-                break
-            }
-
-            // Show progress bar only after password dialog is dismissed.
-            runOnUiThread {
-                if (binding.progressIndicator.isGone()) {
-                    binding.progressIndicator.show()
-                }
-            }
-
-            if (passwordDialog != null) {
-                passwordDialog?.dismiss(notify = false)
-                passwordDialog = null
-            }
-
-            val lastModified = zipEntry.lastModifiedTime
-            val filename = zipEntry.fileName.removeSuffix("/")
-            allFiles.add(
-                ListItem(
-                    mPath = filename,
-                    mName = filename.getFilenameFromPath(),
-                    mIsDirectory = zipEntry.isDirectory,
-                    mChildren = 0,
-                    mSize = 0L,
-                    mModified = lastModified,
-                    isSectionTitle = false,
-                    isGridTypeDivider = false
-                )
-            )
-        }
-
-        runOnUiThread {
-            binding.progressIndicator.hide()
-        }
-
-        callback()
-    }
-
-    private fun askForPassword() {
-        passwordDialog = EnterPasswordDialog(
-            this,
-            callback = { newPassword ->
-                password = newPassword
-                setupFilesList()
-            },
-            cancelCallback = {
-                finish()
             }
         )
+    }
+
+    private fun openFile(path: String) {
+        if (isBusy) return
+        setBusy(true)
+        ensureBackgroundThread {
+            val result = runCatching { preview.extract(reader, password, path) }
+            runOnUiThread {
+                setBusy(false)
+                result.onSuccess { openPath(it.path, false) }.onFailure { showArchiveError(it) }
+            }
+        }
     }
 }

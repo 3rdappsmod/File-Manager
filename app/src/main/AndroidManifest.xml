@@ -137,6 +137,42 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-zip" />
+                <data android:mimeType="multipart/x-zip" />
+                <data android:mimeType="application/java-archive" />
+                <data android:mimeType="application/x-java-archive" />
+                <data android:mimeType="application/x-jar" />
+                <data android:mimeType="application/vnd.rar" />
+                <data android:mimeType="application/x-rar-compressed" />
+                <data android:mimeType="application/rar" />
+                <data android:mimeType="application/x-rar" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/x-gtar" />
+                <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-gzip" />
+                <data android:mimeType="application/x-compressed-tar" />
+                <data android:mimeType="application/x-gtar-compressed" />
+                <data android:mimeType="application/x-compressed" />
+                <data android:mimeType="application/x-bzip2" />
+                <data android:mimeType="application/bzip2" />
+                <data android:mimeType="application/x-bzip" />
+                <data android:mimeType="application/x-bzip-compressed-tar" />
+                <data android:mimeType="application/x-bzip2-compressed-tar" />
+                <data android:mimeType="application/x-xz" />
+                <data android:mimeType="application/x-xz-compressed-tar" />
+                <data android:mimeType="application/zstd" />
+                <data android:mimeType="application/x-zstd" />
+                <data android:mimeType="application/x-zstd-compressed-tar" />
+                <data android:mimeType="application/x-lzma" />
+                <data android:mimeType="application/x-lz4" />
+                <data android:mimeType="application/x-compress" />
+                <data android:mimeType="application/vnd.ms-cab-compressed" />
+                <data android:mimeType="application/x-cab" />
+                <data android:mimeType="application/x-lzh" />
+                <data android:mimeType="application/x-lha" />
+                <data android:mimeType="application/x-lzh-compressed" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

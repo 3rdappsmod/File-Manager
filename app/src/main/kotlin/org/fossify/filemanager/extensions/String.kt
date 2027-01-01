@@ -4,8 +4,6 @@ import org.fossify.commons.extensions.isAudioFast
 import org.fossify.filemanager.helpers.extraPlayableAudioExtensions
 import java.util.Locale
 
-fun String.isZipFile() = endsWith(".zip", true)
-
 // Adds candidates missing from Commons audioExtensions. Actual decoding depends on the file and device.
 fun String.isPlayableAudioFast(): Boolean {
     if (isAudioFast()) {

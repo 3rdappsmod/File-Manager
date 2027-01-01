@@ -27,7 +27,10 @@ base {
 }
 
 android {
-    compileSdk = project.libs.versions.app.build.compileSDKVersion.get().toInt()
+    compileSdk {
+        val (major, minor) = project.libs.versions.app.build.compileSDKVersion.get().split('.').map { it.toInt() }
+        version = release(major) { minorApiLevel = minor }
+    }
 
     defaultConfig {
         applicationId = project.property("APP_ID").toString()
@@ -146,6 +149,7 @@ dependencies {
     implementation(libs.gestureviews)
     implementation(libs.autofittextview)
     implementation(libs.zip4j)
+    implementation(libs.libarchive)
     detektPlugins(libs.compose.detekt)
 }
 
