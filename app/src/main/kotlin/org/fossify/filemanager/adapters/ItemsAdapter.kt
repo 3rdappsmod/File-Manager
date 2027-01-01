@@ -78,6 +78,7 @@ import org.fossify.commons.extensions.setupViewBackground
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toFileDirItem
 import org.fossify.commons.extensions.toast
+import org.fossify.commons.helpers.CONFLICT_KEEP_BOTH
 import org.fossify.commons.helpers.CONFLICT_OVERWRITE
 import org.fossify.commons.helpers.CONFLICT_SKIP
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
@@ -727,8 +728,11 @@ class ItemsAdapter(
             forEachZipEntry({ activity.getFileInputStreamSync(path) }) { zip, entry ->
                 val newPath = resolveArchiveEntry(destination, entry.fileName).path
                 val exists = activity.getDoesFilePathExist(newPath)
-                val overwrite = getConflictResolution(conflictResolutions, newPath) == CONFLICT_OVERWRITE
-                if (!exists || overwrite) {
+                val resolution = getConflictResolution(conflictResolutions, newPath)
+                if (exists && resolution == CONFLICT_KEEP_BOTH && !entry.isDirectory) {
+                    val copy = activity.getAlternativeFile(File(newPath)).path
+                    extractEntry(copy, entry, zip, foldersTimestamp)
+                } else if (!exists || resolution == CONFLICT_OVERWRITE) {
                     if (exists && activity.getIsPathDirectory(newPath) != entry.isDirectory) {
                         // Do not remove a whole directory to replace it with a file, or vice versa.
                         throw IOException("Archive entry conflicts with a different file type: $newPath")
@@ -793,6 +797,7 @@ class ItemsAdapter(
         password: String? = null
     ): Boolean {
         val queue = LinkedList<String>()
+        var created = false
 
         fun zipEntry(name: String, lastModified: Long) = ZipParameters().also {
             it.fileNameInZip = name
@@ -807,6 +812,7 @@ class ItemsAdapter(
             validateArchiveDestination(File(targetPath), sourcePaths.map { File(it) })
             val fos = activity.getFileOutputStreamSync(targetPath, "application/zip")
                 ?: throw IOException("Cannot open destination: $targetPath")
+            created = true
             fos.use { output ->
                 val zip = password?.let { ZipOutputStream(output, it.toCharArray()) } ?: ZipOutputStream(output)
                 zip.use { zout ->
@@ -878,6 +884,8 @@ class ItemsAdapter(
             }
         } catch (exception: Exception) {
             activity.showErrorToast(exception)
+            // The dialog only accepts unused names, so this can only remove the incomplete archive.
+            if (created) activity.deleteFile(File(targetPath).toFileDirItem(activity))
             return false
         }
         return true
