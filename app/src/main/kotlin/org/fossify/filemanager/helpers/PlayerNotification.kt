@@ -13,7 +13,6 @@ import android.support.v4.media.session.MediaSessionCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media.app.NotificationCompat.MediaStyle
-import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.filemanager.R
 import org.fossify.filemanager.activities.ExternalMusicPlayerActivity
 import org.fossify.filemanager.activities.MusicPlayerActivity
@@ -29,20 +28,20 @@ class PlayerNotification(private val service: Service) {
         ))
     }
 
-    fun start(path: String, playing: Boolean, token: MediaSession.Token?) {
+    fun start(path: String, title: String, playing: Boolean, token: MediaSession.Token?) {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         } else {
             0
         }
-        ServiceCompat.startForeground(service, NOTIFICATION_ID, build(path, playing, token), type)
+        ServiceCompat.startForeground(service, NOTIFICATION_ID, build(path, title, playing, token), type)
         foreground = true
     }
 
-    fun update(path: String, playing: Boolean, token: MediaSession.Token?, preparing: Boolean) {
+    fun update(path: String, title: String, playing: Boolean, token: MediaSession.Token?, preparing: Boolean) {
         // Retain an existing foreground session between tracks; background promotion may be forbidden.
         if (playing || (preparing && foreground)) {
-            manager.notify(NOTIFICATION_ID, build(path, playing || preparing, token))
+            manager.notify(NOTIFICATION_ID, build(path, title, playing || preparing, token))
         } else {
             remove()
         }
@@ -53,7 +52,7 @@ class PlayerNotification(private val service: Service) {
         ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
-    private fun build(path: String, playing: Boolean, token: MediaSession.Token?): Notification {
+    private fun build(path: String, title: String, playing: Boolean, token: MediaSession.Token?): Notification {
         val activity = if (isExternalAudioUri(path)) {
             ExternalMusicPlayerActivity::class.java
         } else {
@@ -71,7 +70,7 @@ class PlayerNotification(private val service: Service) {
         val playPauseIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         return NotificationCompat.Builder(service, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(path.getFilenameFromPath())
+            .setContentTitle(title)
             .setContentText(service.getString(R.string.music_player))
             .setContentIntent(contentIntent)
             .setOngoing(playing)

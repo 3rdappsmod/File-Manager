@@ -14,7 +14,6 @@ import android.widget.SeekBar
 import androidx.lifecycle.Lifecycle
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateTextColors
@@ -201,7 +200,7 @@ open class MusicPlayerActivity : SimpleActivity(), MusicPlayerService.PlaybackLi
             return
         }
 
-        binding.musicPlayerTitle.text = path.getFilenameFromPath()
+        binding.musicPlayerTitle.text = musicService?.currentTitle
         updatePlayPauseIcon(musicService?.isPlaying() == true)
     }
 
@@ -246,7 +245,7 @@ open class MusicPlayerActivity : SimpleActivity(), MusicPlayerService.PlaybackLi
 
     override fun onTrackChanged(path: String, isPlaying: Boolean) {
         runOnUiThread {
-            binding.musicPlayerTitle.text = path.getFilenameFromPath()
+            binding.musicPlayerTitle.text = musicService?.currentTitle
             updatePlayPauseIcon(isPlaying)
         }
     }

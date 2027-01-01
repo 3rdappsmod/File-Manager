@@ -12,7 +12,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import java.io.IOException
-import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.filemanager.extensions.config
 import org.fossify.filemanager.helpers.AudioFocus
 import org.fossify.filemanager.helpers.AudioFocusState
@@ -63,6 +62,8 @@ class MusicPlayerService : Service() {
     private var mediaSession: MediaSession? = null
     private var playlist = ArrayList<String>()
     private var currentIndex = 0
+    var currentTitle = ""
+        private set
     private val playerState = PlayerState()
     private val isPrepared get() = playerState.isPrepared
     private val listeners = mutableSetOf<PlaybackListener>()
@@ -158,7 +159,7 @@ class MusicPlayerService : Service() {
         }
         try {
             // Target 35+ requires a visible activity or foreground service before requesting focus.
-            notification.start(getCurrentPath(), isPlaying(), mediaSession?.sessionToken)
+            notification.start(getCurrentPath(), currentTitle, isPlaying(), mediaSession?.sessionToken)
             when (audioFocus.acquire()) {
                 AudioFocusState.Result.GRANTED -> Unit
                 AudioFocusState.Result.DELAYED -> {
@@ -262,7 +263,7 @@ class MusicPlayerService : Service() {
                 setOnPreparedListener {
                     if (mediaPlayer === it) {
                         playerState.ready()
-                        updateMediaSessionMetadata(path)
+                        updateMediaSessionMetadata()
                         if (playerState.playWhenReady) play() else onPlaybackStateUpdated()
                     }
                 }
@@ -340,11 +341,12 @@ class MusicPlayerService : Service() {
     }
 
     private fun onTrackChangedUpdated(path: String, isPlaying: Boolean) {
+        currentTitle = AudioStorage(this).getTitle(path)
         listeners.toList().forEach { it.onTrackChanged(path, isPlaying) }
-        updateMediaSessionMetadata(path)
+        updateMediaSessionMetadata()
         updateMediaSessionPlaybackState()
         notification.update(
-            getCurrentPath(), isPlaying(), mediaSession?.sessionToken,
+            getCurrentPath(), currentTitle, isPlaying(), mediaSession?.sessionToken,
             playerState.isWaitingToPlay
         )
     }
@@ -354,7 +356,7 @@ class MusicPlayerService : Service() {
         listeners.toList().forEach { it.onPlaybackStateChanged(playing) }
         updateMediaSessionPlaybackState()
         notification.update(
-            getCurrentPath(), isPlaying(), mediaSession?.sessionToken,
+            getCurrentPath(), currentTitle, isPlaying(), mediaSession?.sessionToken,
             playerState.isWaitingToPlay
         )
     }
@@ -373,10 +375,10 @@ class MusicPlayerService : Service() {
         }
     }
 
-    private fun updateMediaSessionMetadata(path: String) {
+    private fun updateMediaSessionMetadata() {
         mediaSession?.setMetadata(
             android.media.MediaMetadata.Builder()
-                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, path.getFilenameFromPath())
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, currentTitle)
                 .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, getDuration().toLong())
                 .build()
         )

@@ -5,6 +5,8 @@ import android.media.MediaPlayer
 import androidx.core.net.toUri
 import org.fossify.commons.extensions.getAndroidSAFFileItems
 import org.fossify.commons.extensions.getAndroidSAFUri
+import org.fossify.commons.extensions.getFilenameFromContentUri
+import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getOTGFastDocumentFile
 import org.fossify.commons.extensions.getOTGItems
 import org.fossify.commons.extensions.getSomeDocumentFile
@@ -16,6 +18,16 @@ import java.io.File
 import java.io.IOException
 
 class AudioStorage(private val context: Context) {
+    /** Document URIs usually end in an opaque ID; only their provider knows the file name. */
+    fun getTitle(path: String): String {
+        val name = when {
+            path.startsWith("content://") -> context.getFilenameFromContentUri(path.toUri())
+            path.startsWith("file://") -> path.toUri().lastPathSegment
+            else -> null
+        }
+        return if (name.isNullOrEmpty()) path.getFilenameFromPath() else name
+    }
+
     fun loadPlaylist(path: String, callback: (Result<List<String>>) -> Unit) {
         ensureBackgroundThread {
             try {
