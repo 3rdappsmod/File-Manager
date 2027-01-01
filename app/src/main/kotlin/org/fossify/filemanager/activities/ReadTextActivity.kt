@@ -29,7 +29,9 @@ import org.fossify.filemanager.extensions.openPath
 import java.io.File
 import java.io.IOException
 import org.fossify.filemanager.helpers.writeEditedText
+import org.fossify.filemanager.helpers.TextDrafts
 import org.fossify.filemanager.helpers.TextEditorState
+import org.fossify.filemanager.helpers.TextEncoding
 import org.fossify.filemanager.helpers.EditorSearch
 import java.io.OutputStream
 
@@ -37,7 +39,7 @@ class ReadTextActivity : SimpleActivity() {
     companion object {
         private const val SELECT_SAVE_FILE_INTENT = 1
         private const val SELECT_SAVE_FILE_AND_EXIT_INTENT = 2
-        private const val KEY_UNSAVED_TEXT = "KEY_UNSAVED_TEXT"
+        private const val KEY_DRAFT_ID = "draft_id"
         private const val KEY_PENDING_SAVE_URI = "pending_save_uri"
         private const val KEY_PENDING_SAVE_EXIT = "pending_save_exit"
     }
@@ -46,6 +48,9 @@ class ReadTextActivity : SimpleActivity() {
 
     private var filePath = ""
     private val document = TextEditorState()
+    private var encoding = TextEncoding.UTF_8
+    private val drafts by lazy { TextDrafts(File(noBackupFilesDir, "text_drafts")) }
+    private var draftId: String? = null
     private var pendingDraft: String? = null
     private var pendingSaveUri: Uri? = null
     private var pendingSaveExit = false
@@ -63,7 +68,8 @@ class ReadTextActivity : SimpleActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        pendingDraft = savedInstanceState?.getString(KEY_UNSAVED_TEXT)
+        draftId = savedInstanceState?.getString(KEY_DRAFT_ID)
+        pendingDraft = draftId?.let { drafts.read(it) }
         pendingSaveUri = savedInstanceState?.getString(KEY_PENDING_SAVE_URI)?.toUri()
         pendingSaveExit = savedInstanceState?.getBoolean(KEY_PENDING_SAVE_EXIT) == true
         binding.readTextView.isEnabled = false
@@ -120,11 +126,20 @@ class ReadTextActivity : SimpleActivity() {
         pendingSaveUri?.let { outState.putString(KEY_PENDING_SAVE_URI, it.toString()) }
         outState.putBoolean(KEY_PENDING_SAVE_EXIT, pendingSaveExit)
         val text = binding.readTextView.text.toString()
-        if (!document.isReady) {
-            pendingDraft?.let { outState.putString(KEY_UNSAVED_TEXT, it) }
-        } else if (document.hasChanges(text)) {
-            outState.putString(KEY_UNSAVED_TEXT, text)
+        if (document.isReady) {
+            if (document.hasChanges(text)) draftId = drafts.write(draftId, text) else deleteDraft()
         }
+        draftId?.let { outState.putString(KEY_DRAFT_ID, it) }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) deleteDraft()
+        super.onDestroy()
+    }
+
+    private fun deleteDraft() {
+        draftId?.let { drafts.delete(it) }
+        draftId = null
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
@@ -283,7 +298,7 @@ class ReadTextActivity : SimpleActivity() {
         isSaving = true
         ensureBackgroundThread {
             val failure = try {
-                writeEditedText(openOutput, currentText)
+                writeEditedText(openOutput, currentText, encoding)
                 null
             } catch (error: IOException) {
                 error
@@ -327,7 +342,7 @@ class ReadTextActivity : SimpleActivity() {
                 try {
                     val base64 = Base64.encodeToString(text.toByteArray(), Base64.DEFAULT)
                     runOnUiThread {
-                        webView.loadData(base64, "text/plain", "base64")
+                        webView.loadData(base64, "text/plain; charset=utf-8", "base64")
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
@@ -354,15 +369,18 @@ class ReadTextActivity : SimpleActivity() {
 
     private fun checkIntent(uri: Uri) {
         try {
-            val text = if (uri.scheme == "file") {
-                File(requireNotNull(uri.path)).readText()
+            val bytes = if (uri.scheme == "file") {
+                File(requireNotNull(uri.path)).readBytes()
             } else {
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("Cannot open document")
-                input.bufferedReader().use { it.readText() }
+                input.use { it.readBytes() }
             }
+            val (text, detectedEncoding) = TextEncoding.read(bytes)
+            drafts.deleteStale()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (uri.scheme == "file") filePath = uri.path.orEmpty()
+                encoding = detectedEncoding
                 document.loaded(text)
                 displayLoadedText(pendingDraft ?: text)
             }

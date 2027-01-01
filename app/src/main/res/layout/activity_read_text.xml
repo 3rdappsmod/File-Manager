@@ -48,6 +48,7 @@
                 android:gravity="top"
                 android:inputType="textMultiLine|textNoSuggestions"
                 android:padding="@dimen/medium_margin"
+                android:saveEnabled="false"
                 android:textCursorDrawable="@null"
                 android:textSize="@dimen/smaller_text_size" />
 
