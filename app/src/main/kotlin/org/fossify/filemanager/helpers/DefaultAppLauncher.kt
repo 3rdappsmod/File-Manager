@@ -66,9 +66,13 @@ class DefaultAppLauncher(private val activity: Activity) {
             return
         }
         val targetMime = if (DefaultAppFeature.fromMimeType(mime) == feature) mime else feature.mimeType
-        val targets = DefaultAppTargets(activity).find(
-            feature, uri, targetMime, DocumentWriteAccess(activity).canGrant(uri, path)
-        )
+        val targets = if (feature == DefaultAppFeature.ARCHIVE) {
+            DefaultAppTargets(activity).findForArchive(uri, targetMime)
+        } else {
+            DefaultAppTargets(activity).find(
+                feature, uri, targetMime, DocumentWriteAccess(activity).canGrant(uri, path)
+            )
+        }
         attachOriginalPath(targets, path)
         activity.runOnUiThread {
             if (!activity.isFinishing && !activity.isDestroyed) {

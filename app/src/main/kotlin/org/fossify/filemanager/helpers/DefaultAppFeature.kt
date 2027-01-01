@@ -18,6 +18,7 @@ enum class DefaultAppFeature(val key: String, val title: Int, val mimeType: Stri
     MARKDOWN("markdown", R.string.feature_default_markdown, "text/markdown"),
     CSV("csv", R.string.feature_default_csv, "text/csv"),
     EBOOK("ebook", R.string.feature_default_ebook, "application/epub+zip"),
+    ARCHIVE("archive", R.string.feature_default_archive, "application/zip"),
     APK("apk", R.string.feature_default_apk, "application/vnd.android.package-archive"),
     AUDIO("audio", R.string.feature_default_audio, "audio/*"),
     VIDEO("video", R.string.feature_default_video, "video/*");
@@ -26,6 +27,7 @@ enum class DefaultAppFeature(val key: String, val title: Int, val mimeType: Stri
         get() = when (this) {
             SPREADSHEET -> spreadsheetTypes.values.distinct()
             AUDIO -> listOf(mimeType) + audioAliases
+            ARCHIVE -> ArchiveMimeTypes.all
             else -> (listOf(mimeType) + DocumentMimeTypes.forFeature(this)).distinct()
         }
 
@@ -54,6 +56,7 @@ enum class DefaultAppFeature(val key: String, val title: Int, val mimeType: Stri
         fun fileMimeType(path: String): String? =
             if (path.endsWith(".apk", ignoreCase = true)) APK.mimeType
             else spreadsheetMimeType(path) ?: DocumentMimeTypes.fromFilename(path)
+                ?: ArchiveMimeTypes.fromFilename(path)
 
         fun spreadsheetMimeType(path: String): String? =
             spreadsheetTypes[path.substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)]
@@ -66,6 +69,7 @@ enum class DefaultAppFeature(val key: String, val title: Int, val mimeType: Stri
             return DocumentMimeTypes.featureFor(mime) ?: when {
                 mime == APK.mimeType -> APK
                 mime in spreadsheetTypes.values -> SPREADSHEET
+                mime in ArchiveMimeTypes.all -> ARCHIVE
                 mime.startsWith("text/") || mime == "application/json" || mime == "application/xml" -> TEXT
                 mime.startsWith("image/") -> IMAGE
                 mime == "application/pdf" -> PDF

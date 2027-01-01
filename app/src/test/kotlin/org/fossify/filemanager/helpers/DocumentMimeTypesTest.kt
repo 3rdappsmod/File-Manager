@@ -57,7 +57,7 @@ class DocumentMimeTypesTest {
         assertEquals("text/markdown", DocumentMimeTypes.resolveMimeType("", "readme.md"))
         assertEquals("text/plain", DefaultAppFeature.fileMimeType("readme.md.txt"))
         assertNull(DefaultAppFeature.fileMimeType("/folder.md/no-extension"))
-        assertNull(DefaultAppFeature.fileMimeType("/folder/readme.zip"))
+        assertNull(DefaultAppFeature.fileMimeType("/folder/readme.iso"))
     }
 
     @Test

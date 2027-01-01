@@ -60,6 +60,18 @@ internal class DefaultAppTargets(private val activity: Activity) {
         return targets
     }
 
+    /** Offer each app once, opening the file with the name of the format that the app declares. */
+    fun findForArchive(uri: Uri, mimeType: String): List<DefaultAppTarget> {
+        val targets = ArchiveMimeTypes.sameFormat(mimeType).flatMap { find(DefaultAppFeature.ARCHIVE, uri, it) }
+        val hasOtherApp = targets.any { it.intent?.component?.packageName != activity.packageName }
+        val generic = if (hasOtherApp) {
+            emptyList()
+        } else {
+            find(DefaultAppFeature.ARCHIVE, uri, ArchiveMimeTypes.GENERIC)
+        }
+        return (targets + generic).distinctBy { DefaultAppChoice.key(it.id) }.sortedBy { it.label.lowercase() }
+    }
+
     private fun label(info: ActivityInfo): String {
         val appName = info.applicationInfo.loadLabel(activity.packageManager).toString()
         val activityName = info.loadLabel(activity.packageManager).toString()

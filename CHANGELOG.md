@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Archives can now have their own default app
 - RAR, 7Z, TAR, GZ, BZ2, XZ, ZST, LZ4, CAB and LZH archives can be browsed and extracted, in addition to ZIP
 - Selected files and folders of an archive can be extracted, and files can be opened without extracting
 

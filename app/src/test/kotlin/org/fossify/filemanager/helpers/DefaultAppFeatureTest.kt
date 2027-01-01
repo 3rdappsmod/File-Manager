@@ -21,7 +21,7 @@ class DefaultAppFeatureTest {
 
     @Test
     fun unsupportedFilesAndOpenAsOtherKeepTheSystemFlow() {
-        listOf("", "*/*", "application/zip", "application/octet-stream")
+        listOf("", "*/*", "application/x-iso9660-image", "application/octet-stream")
             .forEach { assertNull(DefaultAppFeature.fromMimeType(it)) }
     }
 
